@@ -22,6 +22,10 @@ import (
 	"varaip/internal/vara"
 )
 
+// version is the build version, overridden at release time via
+// -ldflags "-X main.version=<tag>". Defaults to "dev" for local builds.
+var version = "dev"
+
 func main() {
 	cfg, err := config.Parse(os.Args[1:])
 	if err != nil {
@@ -30,6 +34,7 @@ func main() {
 	}
 
 	log := newLogger(cfg.LogLevel)
+	log.Info("varaip starting", "version", version)
 
 	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "err", err)
