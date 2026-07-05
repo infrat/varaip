@@ -1,0 +1,218 @@
+# varaip — IP-over-VARA network driver
+
+`varaip` is a cross-platform userspace daemon that exposes a virtual network
+interface (Linux TUN, macOS utun, Windows Wintun) and tunnels IP packets over a
+[VARA](https://rosmodem.wordpress.com/) soft-modem ARQ session, giving you
+TCP/IP connectivity between two amateur-radio stations. It works with both
+**VARA FM** (VHF/UHF FM) and **VARA HF** (HF SSB): the two modems share the same
+TCP command/data protocol, so the same driver drives either. VARA HF adds a
+channel-bandwidth command — set it with `--bw` (see the flags table).
+
+It connects to a locally running VARA modem over its TCP command/data ports,
+manages the radio ARQ session (connect/listen, flow control, reconnect), and
+pumps IP packets between the OS network stack and the radio link.
+
+> ⚠️ **No encryption.** Amateur-radio regulations prohibit transmitting
+> encrypted content on ham bands. `varaip` deliberately contains no encryption
+> and you must not add any. Run only plaintext protocols over this link, and
+> only if you are a licensed operator authorised to do so.
+
+## How it works
+
+```
+ OS net stack ──► tun ──► framing ──► vara ──► VARA FM/HF modem ─► RF
+ (utun/Wintun)     │        │          │        (localhost
+                   │        │          │         :8300/:8301)
+                   └── read/write   length+CRC   command FSM
+                       IP packets   framing      + flow control
+```
+
+- **command port** (default `8300`): line protocol (`MYCALL`, `LISTEN`,
+  `CONNECT`, `BUFFER`, …), each line terminated with `\r`.
+- **data port** (default `8301`): reliable ordered byte stream. Because it has
+  no message boundaries, IP packets are wrapped in a length-prefixed,
+  CRC-16/CCITT-protected frame (`0xC5 | LEN | payload | CRC`).
+- **flow control**: VARA reports its transmit queue depth via `BUFFER <n>`.
+  `varaip` gates reads from the TUN device with a high/low watermark so at most
+  ~2 packets sit in the modem, keeping RTT bounded on the slow link.
+
+## Requirements
+
+- Go 1.26+ to build (pure Go, no cgo).
+- A running, registered VARA FM or VARA HF modem reachable over TCP.
+- Elevated privileges to create the virtual interface (root / Administrator).
+
+## Build
+
+```bash
+go build ./cmd/varaip        # produces ./varaip
+```
+
+Cross-compile for the target station:
+
+```bash
+GOOS=windows GOARCH=amd64 go build -o varaip.exe ./cmd/varaip
+GOOS=linux   GOARCH=amd64 go build -o varaip     ./cmd/varaip
+GOOS=darwin  GOARCH=arm64 go build -o varaip     ./cmd/varaip
+```
+
+### Windows: wintun.dll
+
+On Windows the interface uses [Wintun](https://www.wintun.net/). Download the
+signed build from wintun.net and place the architecture-appropriate
+`wintun.dll` **next to `varaip.exe`**. The DLL is intentionally not vendored in
+this repository. Run `varaip.exe` from an elevated (Administrator) prompt.
+
+## Usage
+
+Two stations form a point-to-point link. One listens, the other dials.
+
+```bash
+# Station A (listener), address 10.44.0.1
+sudo varaip --mycall SP9ABC --listen \
+    --local-ip 10.44.0.1 --peer-ip 10.44.0.2
+
+# Station B (caller), address 10.44.0.2
+sudo varaip --mycall SP9XYZ --connect SP9ABC \
+    --local-ip 10.44.0.2 --peer-ip 10.44.0.1
+```
+
+Once connected, standard IP tools work across the link:
+
+```bash
+ping 10.44.0.1
+```
+
+If you omit `--local-ip`/`--peer-ip`, the interface is only brought up and its
+name printed; configure addressing yourself.
+
+> **Windows addressing note:** Windows assigns the local address with a `/24`
+> mask, so both endpoints must share the same `/24` subnet (e.g. `10.44.0.1`
+> and `10.44.0.2`).
+
+### Flags
+
+All flags have `VARAIP_*` environment-variable equivalents (e.g.
+`VARAIP_MYCALL`, `VARAIP_VARA_PORT`).
+
+| Flag | Default | Description |
+|---|---|---|
+| `--vara-host` | `127.0.0.1` | VARA FM host |
+| `--vara-port` | `8300` | Command port (data = port+1) |
+| `--mycall` | *(required)* | Our callsign |
+| `--listen` | — | Accept incoming ARQ connections |
+| `--connect <CALL>` | — | Dial remote station (mutually exclusive with `--listen`) |
+| `--local-ip`, `--peer-ip` | — | Point-to-point addresses |
+| `--mtu` | `400` | Interface MTU (128–1500) |
+| `--bw` | *(empty)* | VARA **HF** bandwidth, e.g. `BW2300` (or just `2300`). Leave empty for VARA **FM**, which sets its mode in its own GUI. |
+| `--profile <name>` | *(none)* | Tuning preset: `interactive` (MTU 256, tight watermarks — low latency) or `bulk` (MTU 1500, large watermarks — high throughput). Sets MTU and watermarks unless you override them explicitly. |
+| `--compression` | `off` | Enable VARA's own built-in data compression (legal on the amateur bands; encryption is not). |
+| `--header-compress` | `off` | RFC 1144-style IPv4/TCP header compression over the data port. Shrinks the 40-byte TCP/IP header to a few bytes on established connections. Enable on **both** ends. |
+| `--p2p` | `off` | Request a VARA `P2P SESSION` during handshake (experimental; peer-to-peer without a gateway/hub). |
+| `--high-wm`, `--low-wm` | `2×MTU` / `1×MTU` | Flow-control watermarks (bytes) |
+| `--tun-name` | `vara0` (`utun` on macOS) | Requested interface name |
+| `--log-level` | `info` | `debug` logs full command-port traffic (`>>`/`<<`) |
+
+## Nature of the link
+
+VARA is a **half-duplex, single-carrier ARQ** modem. Like PACTOR, only one
+station transmits at a time and the link "turns around" (changeover) whenever
+the direction of data flow reverses. Every changeover costs real time — keying
+delay, sync, and ACK exchange. This shapes everything about how IP behaves over
+it:
+
+- **Bulk, one-directional transfers are the best case.** A large file moving
+  mostly one way lets VARA keep transmitting, ramp its modulation up, and
+  amortise changeovers. Expect steady low-kbps throughput.
+- **Chatty, bidirectional, interactive traffic is the worst case.** A protocol
+  that ping-pongs small messages forces a changeover in each direction and
+  spends most of the airtime turning the link around instead of moving data.
+  Interactive latency is measured in **seconds**, not milliseconds.
+
+Practical guidance:
+
+- **Pick a profile for the job.** `--profile bulk` (MTU 1500, large watermarks)
+  for file transfer and IP bridging; `--profile interactive` (MTU 256, tight
+  watermarks) for a login/keyboard session where you want each small message to
+  get on the air quickly rather than sitting behind a big packet.
+- **Give TCP very long timeouts.** SYN/connection and retransmit timers tuned
+  for the wired internet will fire far too early. On the endpoints, raise TCP
+  connect/keepalive/retransmit timeouts to tens of seconds (JNOS/PPP setups on
+  VARA use link timeouts around 60 s). Prefer applications that tolerate long,
+  variable RTT.
+- **Prefer lean protocols.** Raw `netcat`/`socat` streams, small UDP messages,
+  or a single-request-per-connection HTTP fetch behave far better than a chatty
+  telnet session or a page that opens many parallel connections. Turn on
+  `--header-compress` (both ends) so the 40-byte TCP/IP header stops dwarfing
+  small payloads.
+- **Enable compression, not encryption.** `--compression` uses VARA's built-in
+  data compression, which is legal on the amateur bands. **Encryption is
+  prohibited** on ham radio (e.g. FCC Part 97) — do not tunnel encrypted
+  traffic to obscure meaning. If you need to *authenticate* a peer without
+  encrypting content, use a time-based one-time-password (TOTP) style scheme
+  rather than an encrypted transport.
+
+## systemd unit (Linux)
+
+`/etc/systemd/system/varaip.service`:
+
+```ini
+[Unit]
+Description=varaip IP-over-VARA link
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/varaip --mycall SP9ABC --listen \
+    --local-ip 10.44.0.1 --peer-ip 10.44.0.2
+Restart=always
+RestartSec=5
+AmbientCapabilities=CAP_NET_ADMIN
+User=root
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl enable --now varaip
+```
+
+## Testing
+
+```bash
+go test ./...          # unit + integration tests against the fake modem
+go test -race ./...    # race-checked
+```
+
+The `test/fakevara` package emulates a VARA FM modem (command/data ports, ARQ
+negotiation, rate-limited transmit queue with `BUFFER` reports) so the full
+stack can be tested without a radio. Run it standalone for manual experiments:
+
+```bash
+go run ./test/fakevara/cmd/fakevara --port 8300 --rate 2000
+```
+
+## Manual / RF checklist
+
+With two real stations and VARA FM running on each:
+
+1. Bring up both ends (`--listen` on one, `--connect` on the other). Watch for
+   `ARQ session connected` in the logs.
+2. `ping -s 64 <peer>` — expect high but stable RTT (seconds, not growing
+   without bound; growing RTT indicates flow control is not engaging).
+3. Small transfer: `python -m http.server` on one side, fetch a small file from
+   the other. Expect throughput in the low-kbps range on a VARA FM wide channel.
+4. Watch the 60-second `counters` log line: `pkts_in/out`, `bytes_in/out`,
+   drops, and current `buffer` should stay bounded near the high watermark
+   under load.
+
+## Project layout
+
+```
+cmd/varaip/           CLI, wiring, signal handling, packet pumps
+internal/framing/     pure length+CRC frame encoder/decoder
+internal/vara/        VARA command-port FSM, flow control, data pump
+internal/tun/         TUN/utun/Wintun device + platform interface config
+internal/config/      flag + env parsing and validation
+test/fakevara/        in-process fake VARA FM modem for tests
+```

@@ -1,0 +1,41 @@
+# Compiled binaries
+/varaip
+/varaip.exe
+/dist/
+*.exe
+*.dll
+
+# Wintun (never vendored — download from wintun.net)
+wintun.dll
+
+# Go build/test artifacts
+*.o
+*.a
+*.so
+*.test
+*.out
+coverage.*
+*.prof
+
+# Go workspace
+go.work
+go.work.sum
+
+# Dependency vendor dir (uncomment if you don't vendor)
+# /vendor/
+
+# Editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# macOS
+.DS_Store
+
+# Windows
+Thumbs.db
+
+# Logs
+*.log

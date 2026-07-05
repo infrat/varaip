@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VARA IP</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --accent: #38bdf8;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    display: flex;
+    justify-content: center;
+    padding: 2rem 1rem;
+  }
+  main {
+    width: 100%;
+    max-width: 640px;
+  }
+  header {
+    text-align: center;
+    margin-bottom: 2rem;
+  }
+  h1 {
+    margin: 0 0 .25rem;
+    font-size: 2rem;
+    color: var(--accent);
+  }
+  .tagline { color: var(--muted); margin: 0; }
+  .card {
+    background: var(--card);
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 1.25rem 1.5rem;
+    margin-bottom: 1.25rem;
+  }
+  .card h2 {
+    margin-top: 0;
+    font-size: 1.15rem;
+    color: var(--accent);
+  }
+  ul { padding-left: 1.25rem; margin: .5rem 0 0; }
+  li { margin: .25rem 0; }
+  .badge {
+    display: inline-block;
+    background: rgba(56, 189, 248, .15);
+    color: var(--accent);
+    border-radius: 999px;
+    padding: .15rem .7rem;
+    font-size: .8rem;
+    margin-top: .5rem;
+  }
+  footer {
+    text-align: center;
+    color: var(--muted);
+    font-size: .8rem;
+    margin-top: 1rem;
+  }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hello world!</h1>
+    <p class="tagline">Strona serwowana przez łącze VARA IP</p>
+    <span class="badge">połączenie działa</span>
+  </header>
+
+  <section class="card">
+    <h2>O tym połączeniu</h2>
+    <p>
+      Ta strona dotarła do Twojej przeglądarki przez tunel IP zestawiony nad
+      radiowym modemem VARA. Ruch HTTP jest kompresowany i przesyłany w ramkach,
+      aby jak najlepiej wykorzystać wąskie pasmo.
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Cechy łącza</h2>
+    <ul>
+      <li>Transport IP przez VARA HF/VHF</li>
+      <li>Kompresja nagłówków i danych</li>
+      <li>Kontrola przepływu i ramkowanie</li>
+      <li>Interfejs TUN po obu stronach</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Wskazówki</h2>
+    <p>
+      Ze względu na ograniczoną przepustowość używaj lekkich stron i unikaj
+      dużych zasobów. Ta strona jest celowo minimalna, ze stylami osadzonymi
+      bezpośrednio w HTML, aby uniknąć dodatkowych żądań.
+    </p>
+  </section>
+
+  <footer>
+    <p>VARA IP &middot; test httpserver</p>
+  </footer>
+</main>
+</body>
+</html>
