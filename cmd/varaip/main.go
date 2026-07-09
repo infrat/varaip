@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"os"
 	"os/signal"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"varaip/internal/config"
+	"varaip/internal/pep"
 	"varaip/internal/tun"
 	"varaip/internal/vara"
 )
@@ -59,17 +61,44 @@ func run(cfg *config.Config, log *slog.Logger) error {
 		log.Info("no addresses given; configure the interface manually", "name", dev.Name())
 	}
 
-	client, err := vara.New(varaConfig(cfg, log), dev)
-	if err != nil {
-		return err
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	proxy, link, err := setupPEP(ctx, cfg, dev, log)
+	if err != nil {
+		return err
+	}
+	if proxy != nil {
+		defer proxy.Close()
+	}
+
+	vc := varaConfig(cfg, log)
+	if proxy != nil {
+		vc.OnFrame = proxy.Inbound
+		// Reset per-session mux state on session boundaries, and abort all
+		// streams on session loss so no sender believes undelivered data
+		// crossed the air.
+		vc.OnSessionUp = proxy.ResetSession
+		vc.OnSessionDown = proxy.ResetSession
+	}
+	client, err := vara.New(vc, dev)
+	if err != nil {
+		return err
+	}
+	if link != nil {
+		link.client = client
+	}
+
 	clientDone := make(chan error, 1)
 	go func() { clientDone <- client.Run(ctx) }()
-	go tunReader(ctx, dev, client, log)
+	if proxy != nil {
+		go func() { _ = proxy.Run(ctx) }()
+		go tunReaderPEP(ctx, dev, proxy, log)
+		log.Info("datapath mode", "mode", "pep", "peer", cfg.PeerIP)
+	} else {
+		go tunReader(ctx, dev, client, log)
+		log.Info("datapath mode", "mode", "tunnel")
+	}
 	go statsLoop(ctx, client, log)
 
 	<-ctx.Done()
@@ -80,6 +109,48 @@ func run(cfg *config.Config, log *slog.Logger) error {
 		log.Warn("modem client did not stop in time")
 	}
 	return nil
+}
+
+// muxLink adapts the VARA client to pep.MuxWriter: it gates on flow control so
+// the aggregate BUFFER watermark throttles the mux lane just as it throttles
+// the raw tunnel, then frames the mux message onto the data port.
+type muxLink struct {
+	ctx    context.Context
+	client *vara.Client
+}
+
+func (l *muxLink) WriteMux(msg []byte) error {
+	if err := l.client.WaitSendable(l.ctx); err != nil {
+		return err
+	}
+	return l.client.SendFrame(msg)
+}
+
+// setupPEP builds the transparent proxy when running in pep mode. It returns
+// (nil, nil, nil) in tunnel mode. The returned link's client field must be set
+// by the caller once the VARA client exists (they reference each other).
+func setupPEP(ctx context.Context, cfg *config.Config, dev tun.Device, log *slog.Logger) (*pep.PEP, *muxLink, error) {
+	if cfg.Mode != "pep" {
+		return nil, nil, nil
+	}
+	peerAddr, err := netip.ParseAddr(cfg.PeerIP)
+	if err != nil || !peerAddr.Is4() {
+		return nil, nil, fmt.Errorf("pep mode requires an IPv4 --peer-ip, got %q", cfg.PeerIP)
+	}
+	link := &muxLink{ctx: ctx}
+	proxy, err := pep.New(pep.Options{
+		PeerIP:        peerAddr,
+		Odd:           cfg.Connect != "", // caller side uses odd stream ids
+		MTU:           cfg.MTU,
+		InitialCredit: cfg.HighWM,
+		TUN:           dev,
+		Link:          link,
+		Logger:        log,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return proxy, link, nil
 }
 
 // tunReader pumps packets from the TUN device to the radio link, applying
@@ -103,6 +174,32 @@ func tunReader(ctx context.Context, dev tun.Device, client *vara.Client, log *sl
 			continue
 		}
 		client.SendPacket(buf[:n])
+	}
+}
+
+// tunReaderPEP pumps packets from the TUN device through the PEP classifier:
+// TCP segments are terminated in the userspace netstack and everything else
+// takes the raw passthrough lane. Flow-control backpressure is applied inside
+// the mux link (raw lane) and the per-stream credit windows (TCP), so unlike
+// tunReader it does not gate before each read.
+func tunReaderPEP(ctx context.Context, dev tun.Device, proxy *pep.PEP, log *slog.Logger) {
+	buf := make([]byte, 65535)
+	for {
+		n, err := dev.ReadPacket(buf)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Error("tun read failed", "err", err)
+			return
+		}
+		if n == 0 {
+			continue
+		}
+		proxy.Outbound(buf[:n])
+		if ctx.Err() != nil {
+			return
+		}
 	}
 }
 
