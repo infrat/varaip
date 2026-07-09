@@ -3,6 +3,7 @@ package vara
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -14,6 +15,10 @@ import (
 	"varaip/internal/framing"
 	"varaip/internal/hdrcomp"
 )
+
+// ErrNotConnected is returned by SendFrame when no ARQ session is active, so
+// PEP mode can tear down the affected stream instead of silently dropping data.
+var ErrNotConnected = errors.New("vara: no active session")
 
 // Client manages a connection to a local VARA FM modem: the command-port
 // finite state machine, the data-port packet pumps, and flow control. A single
@@ -181,6 +186,9 @@ func (c *Client) runSessions(ctx context.Context, cmdConn net.Conn, lines <-chan
 		c.connected = true
 		c.fc = fc
 		c.mu.Unlock()
+		if c.cfg.OnSessionUp != nil {
+			c.cfg.OnSessionUp()
+		}
 		start := time.Now()
 
 		err = c.serveConnected(ctx, cmdConn, lines, errc, fc)
@@ -189,6 +197,9 @@ func (c *Client) runSessions(ctx context.Context, cmdConn net.Conn, lines <-chan
 		c.connected = false
 		c.fc = nil
 		c.mu.Unlock()
+		if c.cfg.OnSessionDown != nil {
+			c.cfg.OnSessionDown()
+		}
 		c.log.Info("ARQ session ended",
 			"duration", time.Since(start).Round(time.Second),
 			"pkts_in", c.pktsIn.Load(), "pkts_out", c.pktsOut.Load())
@@ -396,6 +407,32 @@ func (c *Client) handleAsync(m message) {
 // active; otherwise it drops the packet (stale IP packets are worse than lost
 // ones — TCP will retransmit).
 func (c *Client) SendPacket(pkt []byte) {
+	payload := pkt
+	if c.codec != nil {
+		payload = c.codec.Compress(pkt)
+	}
+	if _, ok := c.writeFrame(payload); ok {
+		c.bytesOut.Add(uint64(len(pkt)))
+	}
+}
+
+// SendFrame writes an already-final on-air payload (typically a mux message) to
+// the data port if a session is active; otherwise it drops it and returns
+// ErrNotConnected so the caller can tear down the affected stream. Unlike
+// SendPacket it applies no header compression: PEP mode carries mux messages,
+// not raw IP. Callers gate with WaitSendable first for flow control.
+func (c *Client) SendFrame(payload []byte) error {
+	if _, ok := c.writeFrame(payload); !ok {
+		return ErrNotConnected
+	}
+	c.bytesOut.Add(uint64(len(payload)))
+	return nil
+}
+
+// writeFrame frames payload and writes it to the data port, returning the
+// number of on-air bytes written and whether it was sent (false = dropped
+// because no session is active or the write failed).
+func (c *Client) writeFrame(payload []byte) (int, bool) {
 	c.mu.Lock()
 	conn := c.dataConn
 	connected := c.connected
@@ -404,23 +441,19 @@ func (c *Client) SendPacket(pkt []byte) {
 
 	if !connected || conn == nil {
 		c.dropNotConnected.Add(1)
-		return
-	}
-	payload := pkt
-	if c.codec != nil {
-		payload = c.codec.Compress(pkt)
+		return 0, false
 	}
 	frame := framing.Encode(payload)
 	n, err := conn.Write(frame)
 	if err != nil {
 		c.log.Warn("data write failed", "err", err)
-		return
+		return 0, false
 	}
 	if fc != nil {
 		fc.add(n)
 	}
 	c.pktsOut.Add(1)
-	c.bytesOut.Add(uint64(len(pkt)))
+	return n, true
 }
 
 // WaitSendable blocks while flow control is gating transmission. It returns
@@ -459,8 +492,15 @@ func (c *Client) pumpInbound(dataConn net.Conn) {
 }
 
 // deliverPayload decompresses a decoded frame payload if header compression is
-// enabled, then delivers the resulting IP packet to the sink.
+// enabled, then delivers the resulting IP packet to the sink. In PEP mode
+// (OnFrame set) the payload is a mux message routed by the datapath instead.
 func (c *Client) deliverPayload(payload []byte) {
+	if c.cfg.OnFrame != nil {
+		c.pktsIn.Add(1)
+		c.bytesIn.Add(uint64(len(payload)))
+		c.cfg.OnFrame(payload)
+		return
+	}
 	pkt := payload
 	if c.codec != nil {
 		p, err := c.codec.Decompress(payload)

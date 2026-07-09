@@ -31,6 +31,18 @@
     text-align: center;
     margin-bottom: 2rem;
   }
+  .hero {
+    display: block;
+    margin: 0 auto .75rem;
+    animation: pulse 3s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .75; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hero { animation: none; }
+  }
   h1 {
     margin: 0 0 .25rem;
     font-size: 2rem;
@@ -60,6 +72,84 @@
     font-size: .8rem;
     margin-top: .5rem;
   }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: .75rem;
+    margin-top: .75rem;
+  }
+  .stat {
+    background: rgba(56, 189, 248, .08);
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: .75rem;
+    text-align: center;
+  }
+  .stat .value {
+    display: block;
+    font-size: 1.4rem;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .stat .label {
+    font-size: .75rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: .05em;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: .5rem;
+    font-size: .9rem;
+  }
+  th, td {
+    text-align: left;
+    padding: .4rem .5rem;
+    border-bottom: 1px solid #334155;
+  }
+  th { color: var(--muted); font-weight: 600; }
+  code {
+    background: rgba(148, 163, 184, .15);
+    padding: .1rem .35rem;
+    border-radius: 4px;
+    font-size: .85em;
+  }
+  pre {
+    background: #0b1220;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: .75rem 1rem;
+    overflow-x: auto;
+    font-size: .85rem;
+  }
+  .steps {
+    list-style: none;
+    counter-reset: step;
+    padding-left: 0;
+  }
+  .steps li {
+    counter-increment: step;
+    padding-left: 2rem;
+    position: relative;
+    margin: .5rem 0;
+  }
+  .steps li::before {
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1.4rem;
+    height: 1.4rem;
+    background: var(--accent);
+    color: var(--bg);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: .8rem;
+    font-weight: 700;
+  }
   footer {
     text-align: center;
     color: var(--muted);
@@ -72,6 +162,20 @@
 <body>
 <main>
   <header>
+    <svg class="hero" viewBox="0 0 120 120" width="120" height="120" role="img"
+         aria-label="Antena nadająca fale radiowe" xmlns="http://www.w3.org/2000/svg">
+      <g fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round">
+        <path d="M60 66 A30 30 0 0 1 90 96" opacity=".9"/>
+        <path d="M60 66 A45 45 0 0 1 105 111" opacity=".55"/>
+        <path d="M60 66 A60 60 0 0 1 120 126" opacity=".3"/>
+        <path d="M60 66 A30 30 0 0 0 30 96" opacity=".9"/>
+        <path d="M60 66 A45 45 0 0 0 15 111" opacity=".55"/>
+        <path d="M60 66 A60 60 0 0 0 0 126" opacity=".3"/>
+      </g>
+      <line x1="60" y1="66" x2="60" y2="14" stroke="#e2e8f0" stroke-width="4" stroke-linecap="round"/>
+      <circle cx="60" cy="12" r="6" fill="#38bdf8"/>
+      <circle cx="60" cy="66" r="5" fill="#e2e8f0"/>
+    </svg>
     <h1>Hello world!</h1>
     <p class="tagline">Strona serwowana przez łącze VARA IP</p>
     <span class="badge">połączenie działa</span>
@@ -97,17 +201,131 @@
   </section>
 
   <section class="card">
+    <h2>Statystyki sesji</h2>
+    <div class="grid">
+      <div class="stat">
+        <span class="value" id="stat-time">--:--</span>
+        <span class="label">Czas na stronie</span>
+      </div>
+      <div class="stat">
+        <span class="value" id="stat-size">~5 KB</span>
+        <span class="label">Rozmiar strony</span>
+      </div>
+      <div class="stat">
+        <span class="value" id="stat-load">…</span>
+        <span class="label">Czas ładowania</span>
+      </div>
+      <div class="stat">
+        <span class="value">0</span>
+        <span class="label">Dodatkowe żądania</span>
+      </div>
+    </div>
+    <p style="margin-bottom:0">
+      Wszystkie zasoby (HTML, CSS, JS) są osadzone w jednym pliku, więc
+      przeglądarka nie wykonuje dodatkowych połączeń przez wąskie łącze.
+    </p>
+  </section>
+
+  <section class="card">
+    <h2>Warstwy protokołu</h2>
+    <table>
+      <thead>
+        <tr><th>Warstwa</th><th>Funkcja</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Aplikacja</td><td>HTTP / przeglądarka</td></tr>
+        <tr><td>IP / TUN</td><td>Routing pakietów przez tunel</td></tr>
+        <tr><td>Multiplekser</td><td>Strumienie i alokacja kredytów</td></tr>
+        <tr><td>Kompresja</td><td>Nagłówki i ładunek</td></tr>
+        <tr><td>Ramkowanie</td><td>Kodowanie ramek dla modemu</td></tr>
+        <tr><td>VARA</td><td>Modem radiowy HF / VHF</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Jak to uruchomić</h2>
+    <ol class="steps">
+      <li>Uruchom modem VARA i połącz się z drugą stacją.</li>
+      <li>Wystartuj <code>varaip</code> po obu stronach z odpowiednimi znakami wywoławczymi.</li>
+      <li>Skonfiguruj adresy IP interfejsów TUN (np. <code>10.44.0.1</code> i <code>10.44.0.2</code>).</li>
+      <li>Otwórz przeglądarkę i wejdź na adres serwera testowego.</li>
+    </ol>
+    <pre><code>sudo ./varaip \
+  --mycall SP9HGN-2 --connect SP9HGN-1 \
+  --local-ip 10.44.0.2 --peer-ip 10.44.0.1 \
+  --compression on --header-compress on</code></pre>
+  </section>
+
+  <section class="card">
     <h2>Wskazówki</h2>
     <p>
       Ze względu na ograniczoną przepustowość używaj lekkich stron i unikaj
       dużych zasobów. Ta strona jest celowo minimalna, ze stylami osadzonymi
       bezpośrednio w HTML, aby uniknąć dodatkowych żądań.
     </p>
+    <ul>
+      <li>Preferuj tekst i proste style zamiast obrazów.</li>
+      <li>Włącz kompresję nagłówków dla powtarzalnego ruchu HTTP.</li>
+      <li>Testuj przepustowość małymi plikami przed dużym transferem.</li>
+      <li>Unikaj automatycznego odświeżania i pollingu w tle.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Najczęstsze pytania</h2>
+    <p><strong>Dlaczego strona ładuje się wolniej niż zwykle?</strong><br>
+      Łącze radiowe VARA ma przepustowość rzędu kilku kbit/s, więc każdy bajt ma
+      znaczenie — dlatego strona jest lekka i pozbawiona zewnętrznych zasobów.</p>
+    <p><strong>Czy mogę przesyłać większe pliki?</strong><br>
+      Tak, ale transfer potrwa dłużej. Kontrola przepływu zadba o to, aby nie
+      przeciążyć modemu i bufora nadawczego.</p>
+    <p style="margin-bottom:0"><strong>Czy połączenie jest szyfrowane?</strong><br>
+      VARA IP zapewnia transport; szyfrowanie zależy od warstwy aplikacji
+      (np. HTTPS) i lokalnych regulacji radioamatorskich.</p>
   </section>
 
   <footer>
-    <p>VARA IP &middot; test httpserver</p>
+    <p>VARA IP &middot; test httpserver &middot; <span id="clock"></span></p>
   </footer>
 </main>
+<script>
+  (function () {
+    var start = Date.now();
+    var timeEl = document.getElementById('stat-time');
+    var clockEl = document.getElementById('clock');
+    var loadEl = document.getElementById('stat-load');
+    function pad(n) { return n < 10 ? '0' + n : '' + n; }
+    function fmtLoad(ms) {
+      if (ms < 1000) { return Math.round(ms) + ' ms'; }
+      return (ms / 1000).toFixed(2).replace('.', ',') + ' s';
+    }
+    function showLoad() {
+      if (!loadEl) { return; }
+      var ms = 0;
+      var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      if (nav && nav.duration) {
+        ms = nav.duration;
+      } else if (performance.timing) {
+        var t = performance.timing;
+        ms = (t.loadEventEnd || Date.now()) - t.navigationStart;
+      }
+      loadEl.textContent = ms > 0 ? fmtLoad(ms) : 'n/d';
+    }
+    function tick() {
+      var elapsed = Math.floor((Date.now() - start) / 1000);
+      if (timeEl) {
+        timeEl.textContent = pad(Math.floor(elapsed / 60)) + ':' + pad(elapsed % 60);
+      }
+      if (clockEl) {
+        var now = new Date();
+        clockEl.textContent = pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+      }
+    }
+    window.addEventListener('load', function () { setTimeout(showLoad, 0); });
+    tick();
+    setInterval(tick, 1000);
+  })();
+</script>
 </body>
 </html>

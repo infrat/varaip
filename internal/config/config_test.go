@@ -49,7 +49,7 @@ func TestParseRejectsBadValues(t *testing.T) {
 func TestParseEnvFallback(t *testing.T) {
 	t.Setenv("VARAIP_MYCALL", "SP9ENV")
 	t.Setenv("VARAIP_VARA_PORT", "9000")
-	c, err := Parse([]string{"--listen"})
+	c, err := Parse([]string{"--listen", "--mode", "tunnel"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestParseNormalizesBW(t *testing.T) {
 		" 2750 ": "BW2750", // trimmed
 	}
 	for in, want := range cases {
-		c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--bw", in})
+		c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--mode", "tunnel", "--bw", in})
 		if err != nil {
 			t.Fatalf("Parse(--bw %q) error: %v", in, err)
 		}
@@ -81,7 +81,7 @@ func TestParseNormalizesBW(t *testing.T) {
 }
 
 func TestParseFeatureFlags(t *testing.T) {
-	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--mode", "tunnel",
 		"--compression", "--p2p", "--header-compress"})
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestParseFeatureFlags(t *testing.T) {
 }
 
 func TestParseProfileInteractive(t *testing.T) {
-	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--profile", "interactive"})
+	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--mode", "tunnel", "--profile", "interactive"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestParseProfileInteractive(t *testing.T) {
 }
 
 func TestParseProfileBulk(t *testing.T) {
-	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--profile", "bulk"})
+	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--mode", "tunnel", "--profile", "bulk"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestParseProfileBulk(t *testing.T) {
 }
 
 func TestParseProfileRespectsExplicitOverrides(t *testing.T) {
-	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--mode", "tunnel",
 		"--profile", "bulk", "--mtu", "400", "--high-wm", "8000"})
 	if err != nil {
 		t.Fatal(err)
@@ -131,5 +131,28 @@ func TestParseProfileRespectsExplicitOverrides(t *testing.T) {
 func TestParseRejectsUnknownProfile(t *testing.T) {
 	if _, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--profile", "turbo"}); err == nil {
 		t.Fatal("expected error for unknown profile")
+	}
+}
+
+func TestParseModeDefaultsToPEP(t *testing.T) {
+	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+		"--local-ip", "10.44.0.2", "--peer-ip", "10.44.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Mode != "pep" {
+		t.Fatalf("default mode = %q, want pep", c.Mode)
+	}
+}
+
+func TestParsePEPRequiresPeerIP(t *testing.T) {
+	if _, err := Parse([]string{"--mycall", "SP9ABC", "--listen"}); err == nil {
+		t.Fatal("expected error: pep mode requires --peer-ip")
+	}
+}
+
+func TestParseRejectsUnknownMode(t *testing.T) {
+	if _, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--mode", "turbo"}); err == nil {
+		t.Fatal("expected error for unknown mode")
 	}
 }

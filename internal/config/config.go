@@ -23,6 +23,7 @@ type Config struct {
 	MTU         int
 	BW          string
 	Profile     string
+	Mode        string
 	Compression bool
 	P2P         bool
 	HeaderComp  bool
@@ -57,6 +58,7 @@ func Parse(args []string) (*Config, error) {
 	fs.IntVar(&c.MTU, "mtu", envInt("VARAIP_MTU", 400), "interface MTU (128-1500)")
 	fs.StringVar(&c.BW, "bw", envOr("VARAIP_BW", ""), "VARA HF bandwidth command, e.g. BW2300 (empty = do not send; VARA FM sets mode in its GUI)")
 	fs.StringVar(&c.Profile, "profile", envOr("VARAIP_PROFILE", ""), "tuning profile: interactive (low latency) or bulk (high throughput); sets MTU and watermarks unless overridden")
+	fs.StringVar(&c.Mode, "mode", envOr("VARAIP_MODE", "pep"), "datapath mode: pep (transparent TCP proxy) or tunnel (raw IP passthrough)")
 	fs.BoolVar(&c.Compression, "compression", envBool("VARAIP_COMPRESSION", false), "enable VARA's built-in data compression")
 	fs.BoolVar(&c.P2P, "p2p", envBool("VARAIP_P2P", false), "request a VARA P2P SESSION during handshake (experimental)")
 	fs.BoolVar(&c.HeaderComp, "header-compress", envBool("VARAIP_HEADER_COMPRESS", false), "enable RFC 1144-style IPv4/TCP header compression over the data port")
@@ -70,6 +72,7 @@ func Parse(args []string) (*Config, error) {
 	}
 
 	c.BW = normalizeBW(c.BW)
+	c.Mode = strings.ToLower(strings.TrimSpace(c.Mode))
 
 	if err := c.applyProfile(setFlags(fs)); err != nil {
 		return nil, err
@@ -103,6 +106,12 @@ func (c *Config) validate() error {
 	}
 	if c.LowWM > c.HighWM {
 		return fmt.Errorf("--low-wm must not exceed --high-wm")
+	}
+	if c.Mode != "pep" && c.Mode != "tunnel" {
+		return fmt.Errorf("--mode must be \"pep\" or \"tunnel\"")
+	}
+	if c.Mode == "pep" && c.PeerIP == "" {
+		return fmt.Errorf("--peer-ip is required in pep mode (the netstack owns the peer address)")
 	}
 	return nil
 }

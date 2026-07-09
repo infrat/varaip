@@ -10,7 +10,10 @@ channel-bandwidth command — set it with `--bw` (see the flags table).
 
 It connects to a locally running VARA modem over its TCP command/data ports,
 manages the radio ARQ session (connect/listen, flow control, reconnect), and
-pumps IP packets between the OS network stack and the radio link.
+pumps IP packets between the OS network stack and the radio link. By default it
+runs as a **transparent TCP proxy** (`--mode pep`) that keeps the chatty TCP ACK
+stream off the half-duplex air; a classic raw `tunnel` mode is also available
+(see [Modes](#modes-pep-default-and-tunnel)).
 
 > ⚠️ **No encryption.** Amateur-radio regulations prohibit transmitting
 > encrypted content on ham bands. `varaip` deliberately contains no encryption
@@ -35,6 +38,29 @@ pumps IP packets between the OS network stack and the radio link.
 - **flow control**: VARA reports its transmit queue depth via `BUFFER <n>`.
   `varaip` gates reads from the TUN device with a high/low watermark so at most
   ~2 packets sit in the modem, keeping RTT bounded on the slow link.
+
+### Modes: `pep` (default) and `tunnel`
+
+`varaip` has two datapaths, selected with `--mode`:
+
+- **`pep` (default) — transparent TCP proxy.** Each TCP connection is
+  terminated locally in a userspace network stack ([gVisor
+  netstack](https://gvisor.dev/)), so the per-segment TCP ACKs never cross the
+  half-duplex radio and stop forcing a link changeover in each direction. The
+  far end re-originates the connection to the real destination. Application
+  bytes ride a compact **mux** layer (stream `OPEN`/`DATA`/`CREDIT`/`CLOSE`/
+  `RESET`) inside the same framing, with per-stream credit flow control. Non-TCP
+  traffic (UDP, ICMP, IPv6, fragments) takes a **raw passthrough lane** (`RAW`
+  mux message), so `ping` and other tools keep working unchanged. On VARA
+  session loss every stream is reset toward the local app, so no sender is ever
+  left believing undelivered data crossed the air. `pep` mode requires
+  `--peer-ip` (the netstack owns that address). This is the best mode for TCP
+  throughput on the half-duplex link.
+- **`tunnel` — raw IP passthrough.** Every IP packet is framed and sent
+  verbatim (today's classic behaviour), with optional RFC 1144 header
+  compression. Use it for a plain L3 bridge or to compare against `pep`.
+
+Both ends must run the **same** `--mode`.
 
 ## Requirements
 
@@ -102,12 +128,13 @@ All flags have `VARAIP_*` environment-variable equivalents (e.g.
 | `--mycall` | *(required)* | Our callsign |
 | `--listen` | — | Accept incoming ARQ connections |
 | `--connect <CALL>` | — | Dial remote station (mutually exclusive with `--listen`) |
-| `--local-ip`, `--peer-ip` | — | Point-to-point addresses |
+| `--local-ip`, `--peer-ip` | — | Point-to-point addresses (`--peer-ip` required in `pep` mode) |
+| `--mode <name>` | `pep` | Datapath: `pep` (transparent TCP proxy — no on-air TCP ACKs) or `tunnel` (raw IP passthrough, classic behaviour). Both ends must match. |
 | `--mtu` | `400` | Interface MTU (128–1500) |
 | `--bw` | *(empty)* | VARA **HF** bandwidth, e.g. `BW2300` (or just `2300`). Leave empty for VARA **FM**, which sets its mode in its own GUI. |
 | `--profile <name>` | *(none)* | Tuning preset: `interactive` (MTU 256, tight watermarks — low latency) or `bulk` (MTU 1500, large watermarks — high throughput). Sets MTU and watermarks unless you override them explicitly. |
 | `--compression` | `off` | Enable VARA's own built-in data compression (legal on the amateur bands; encryption is not). |
-| `--header-compress` | `off` | RFC 1144-style IPv4/TCP header compression over the data port. Shrinks the 40-byte TCP/IP header to a few bytes on established connections. Enable on **both** ends. |
+| `--header-compress` | `off` | RFC 1144-style IPv4/TCP header compression. Shrinks the 40-byte TCP/IP header to a few bytes on established connections. Enable on **both** ends. In `pep` mode it applies only to the raw passthrough lane (TCP is already header-free on air). |
 | `--p2p` | `off` | Request a VARA `P2P SESSION` during handshake (experimental; peer-to-peer without a gateway/hub). |
 | `--high-wm`, `--low-wm` | `2×MTU` / `1×MTU` | Flow-control watermarks (bytes) |
 | `--tun-name` | `vara0` (`utun` on macOS) | Requested interface name |
@@ -142,9 +169,11 @@ Practical guidance:
   variable RTT.
 - **Prefer lean protocols.** Raw `netcat`/`socat` streams, small UDP messages,
   or a single-request-per-connection HTTP fetch behave far better than a chatty
-  telnet session or a page that opens many parallel connections. Turn on
-  `--header-compress` (both ends) so the 40-byte TCP/IP header stops dwarfing
-  small payloads.
+  telnet session or a page that opens many parallel connections. In the default
+  `pep` mode the receiver's TCP ACKs are absorbed locally and never trigger a
+  changeover, which is the single biggest win for interactive TCP; in `tunnel`
+  mode, turn on `--header-compress` (both ends) so the 40-byte TCP/IP header
+  stops dwarfing small payloads.
 - **Enable compression, not encryption.** `--compression` uses VARA's built-in
   data compression, which is legal on the amateur bands. **Encryption is
   prohibited** on ham radio (e.g. FCC Part 97) — do not tunnel encrypted
@@ -186,7 +215,10 @@ go test -race ./...    # race-checked
 
 The `test/fakevara` package emulates a VARA FM modem (command/data ports, ARQ
 negotiation, rate-limited transmit queue with `BUFFER` reports) so the full
-stack can be tested without a radio. Run it standalone for manual experiments:
+stack can be tested without a radio. The `internal/mux` and `internal/pep`
+packages add pure codec/state-machine unit tests and in-process end-to-end PEP
+tests (two proxies wired through the fake air). Run the fake modem standalone
+for manual experiments:
 
 ```bash
 go run ./test/fakevara/cmd/fakevara --port 8300 --rate 2000
@@ -205,13 +237,23 @@ With two real stations and VARA FM running on each:
 4. Watch the 60-second `counters` log line: `pkts_in/out`, `bytes_in/out`,
    drops, and current `buffer` should stay bounded near the high watermark
    under load.
+5. **Bulk TCP, `pep` vs `tunnel`.** Run a one-directional bulk TCP transfer
+   (e.g. `python -m http.server` on one side, fetch a multi-hundred-kB file
+   from the other) first with `--mode pep` on both ends, then repeat with
+   `--mode tunnel`. `pep` should finish faster and keep the modem `buffer`
+   fuller more steadily, because the receiver's TCP ACKs are absorbed locally
+   instead of forcing a link changeover per window. Note the elapsed time and
+   average kbps for each mode.
 
 ## Project layout
 
 ```
-cmd/varaip/           CLI, wiring, signal handling, packet pumps
+cmd/varaip/           CLI, wiring, signal handling, packet pumps + classifier
 internal/framing/     pure length+CRC frame encoder/decoder
 internal/vara/        VARA command-port FSM, flow control, data pump
+internal/mux/         stream-multiplexing codec + state machine (pep mode)
+internal/pep/         transparent TCP proxy on gVisor netstack (pep mode)
+internal/hdrcomp/     RFC 1144-style IPv4/TCP header compression
 internal/tun/         TUN/utun/Wintun device + platform interface config
 internal/config/      flag + env parsing and validation
 test/fakevara/        in-process fake VARA FM modem for tests

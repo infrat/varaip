@@ -37,6 +37,18 @@ type Config struct {
 
 	ModemBackoff time.Duration // delay between modem reconnection attempts
 
+	// OnFrame, if non-nil, receives each decoded framing-frame payload from the
+	// data port instead of the default "decompress + write to PacketWriter"
+	// path. PEP mode sets it to route mux messages; leave nil for the raw tunnel.
+	OnFrame func(payload []byte)
+
+	// OnSessionUp and OnSessionDown, if non-nil, are called when an ARQ session
+	// becomes established and when it ends or is lost. PEP mode uses them to
+	// reset per-session state and to tear down streams on session loss so no
+	// local sender is left believing undelivered data crossed the air.
+	OnSessionUp   func()
+	OnSessionDown func()
+
 	Logger *slog.Logger
 }
 
