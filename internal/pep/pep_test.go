@@ -341,7 +341,7 @@ func dialAndEcho(ctx context.Context, t *testing.T, host *netStack, dst netip.Ad
 
 func mustNetStack(t *testing.T, ip netip.Addr, mtu int) *netStack {
 	t.Helper()
-	ns, err := newNetStack(ip, mtu, discardLogger())
+	ns, err := newNetStack(RolePeer, ip, mtu, discardLogger())
 	if err != nil {
 		t.Fatalf("newNetStack(%s): %v", ip, err)
 	}

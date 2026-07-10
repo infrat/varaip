@@ -24,6 +24,8 @@ type Config struct {
 	BW          string
 	Profile     string
 	Mode        string
+	Role        string
+	WANIface    string
 	Compression bool
 	P2P         bool
 	HeaderComp  bool
@@ -59,6 +61,8 @@ func Parse(args []string) (*Config, error) {
 	fs.StringVar(&c.BW, "bw", envOr("VARAIP_BW", ""), "VARA HF bandwidth command, e.g. BW2300 (empty = do not send; VARA FM sets mode in its GUI)")
 	fs.StringVar(&c.Profile, "profile", envOr("VARAIP_PROFILE", ""), "tuning profile: interactive (low latency) or bulk (high throughput); sets MTU and watermarks unless overridden")
 	fs.StringVar(&c.Mode, "mode", envOr("VARAIP_MODE", "pep"), "datapath mode: pep (transparent TCP proxy) or tunnel (raw IP passthrough)")
+	fs.StringVar(&c.Role, "role", envOr("VARAIP_ROLE", "peer"), "gateway role: peer (point-to-point, default), gateway (share this station's internet) or client (route all traffic through the peer gateway)")
+	fs.StringVar(&c.WANIface, "wan-iface", envOr("VARAIP_WAN_IFACE", ""), "gateway WAN interface for NAT (empty = auto-detect from the default route)")
 	fs.BoolVar(&c.Compression, "compression", envBool("VARAIP_COMPRESSION", false), "enable VARA's built-in data compression")
 	fs.BoolVar(&c.P2P, "p2p", envBool("VARAIP_P2P", false), "request a VARA P2P SESSION during handshake (experimental)")
 	fs.BoolVar(&c.HeaderComp, "header-compress", envBool("VARAIP_HEADER_COMPRESS", false), "enable RFC 1144-style IPv4/TCP header compression over the data port")
@@ -73,6 +77,7 @@ func Parse(args []string) (*Config, error) {
 
 	c.BW = normalizeBW(c.BW)
 	c.Mode = strings.ToLower(strings.TrimSpace(c.Mode))
+	c.Role = strings.ToLower(strings.TrimSpace(c.Role))
 
 	if err := c.applyProfile(setFlags(fs)); err != nil {
 		return nil, err
@@ -113,7 +118,31 @@ func (c *Config) validate() error {
 	if c.Mode == "pep" && c.PeerIP == "" {
 		return fmt.Errorf("--peer-ip is required in pep mode (the netstack owns the peer address)")
 	}
+	if err := c.validateRole(); err != nil {
+		return err
+	}
 	return nil
+}
+
+// validateRole checks the gateway role and its prerequisites. The gateway and
+// client roles require pep mode (they build on the transparent proxy and stream
+// layer) and point-to-point addressing (the client routes everything through
+// the peer, the gateway sources NAT from the link).
+func (c *Config) validateRole() error {
+	switch c.Role {
+	case "peer":
+		return nil
+	case "gateway", "client":
+		if c.Mode != "pep" {
+			return fmt.Errorf("--role %s requires --mode pep", c.Role)
+		}
+		if c.LocalIP == "" || c.PeerIP == "" {
+			return fmt.Errorf("--role %s requires --local-ip and --peer-ip", c.Role)
+		}
+		return nil
+	default:
+		return fmt.Errorf("--role must be \"peer\", \"gateway\" or \"client\"")
+	}
 }
 
 // setFlags returns the set of flag names that were explicitly provided on the

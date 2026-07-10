@@ -156,3 +156,65 @@ func TestParseRejectsUnknownMode(t *testing.T) {
 		t.Fatal("expected error for unknown mode")
 	}
 }
+
+func TestParseRoleDefaultsToPeer(t *testing.T) {
+	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+		"--local-ip", "10.44.0.1", "--peer-ip", "10.44.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Role != "peer" {
+		t.Fatalf("default role = %q, want peer", c.Role)
+	}
+}
+
+func TestParseGatewayAndClientRoles(t *testing.T) {
+	for _, role := range []string{"gateway", "client"} {
+		c, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+			"--local-ip", "10.44.0.1", "--peer-ip", "10.44.0.2", "--role", role})
+		if err != nil {
+			t.Fatalf("Parse(--role %s) error: %v", role, err)
+		}
+		if c.Role != role {
+			t.Fatalf("role = %q, want %q", c.Role, role)
+		}
+	}
+}
+
+func TestParseRoleRequiresPEPMode(t *testing.T) {
+	_, err := Parse([]string{"--mycall", "SP9ABC", "--listen", "--mode", "tunnel",
+		"--local-ip", "10.44.0.1", "--peer-ip", "10.44.0.2", "--role", "gateway"})
+	if err == nil {
+		t.Fatal("expected error: gateway role requires pep mode")
+	}
+}
+
+func TestParseRoleRequiresAddressing(t *testing.T) {
+	// pep mode already requires --peer-ip; the gateway/client roles additionally
+	// require --local-ip so the point-to-point link is fully addressed.
+	_, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+		"--peer-ip", "10.44.0.2", "--role", "client"})
+	if err == nil {
+		t.Fatal("expected error: client role requires --local-ip and --peer-ip")
+	}
+}
+
+func TestParseRejectsUnknownRole(t *testing.T) {
+	_, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+		"--local-ip", "10.44.0.1", "--peer-ip", "10.44.0.2", "--role", "router"})
+	if err == nil {
+		t.Fatal("expected error for unknown role")
+	}
+}
+
+func TestParseRoleEnvFallback(t *testing.T) {
+	t.Setenv("VARAIP_ROLE", "gateway")
+	c, err := Parse([]string{"--mycall", "SP9ABC", "--listen",
+		"--local-ip", "10.44.0.1", "--peer-ip", "10.44.0.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Role != "gateway" {
+		t.Fatalf("env ROLE not applied: %q", c.Role)
+	}
+}

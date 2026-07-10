@@ -16,11 +16,34 @@ type MuxWriter interface {
 	WriteMux(msg []byte) error
 }
 
+// Role selects the endpoint's gateway behaviour. In the default point-to-point
+// deployment both ends are RolePeer. An internet-gateway deployment pairs one
+// RoleClient (routes all its traffic over the link) with one RoleGateway
+// (dials the real destination out its own OS network stack).
+type Role int
+
+const (
+	// RolePeer is the symmetric point-to-point role: the netstack owns the peer
+	// IP, terminates connections to it, and re-originates from it back to the
+	// local host. This is today's behaviour.
+	RolePeer Role = iota
+	// RoleClient terminates TCP to any destination (promiscuous netstack) so a
+	// default route can send all traffic into the tunnel toward the gateway.
+	RoleClient
+	// RoleGateway re-originates each stream by dialing the real destination out
+	// the host OS network stack (ordinary source NAT), sharing its internet
+	// connection with the client.
+	RoleGateway
+)
+
 // Options configures a PEP endpoint.
 type Options struct {
-	// PeerIP is the far station's address. The netstack owns this address:
-	// it terminates connections to it and sources re-originated connections
-	// from it.
+	// Role selects point-to-point (default), client, or gateway behaviour.
+	Role Role
+	// PeerIP is the far station's address. In RolePeer/RoleGateway the netstack
+	// owns this address: it terminates connections to it and sources
+	// re-originated connections from it. In RoleClient the netstack is
+	// promiscuous and this address is used only for point-to-point addressing.
 	PeerIP netip.Addr
 	// Odd selects the stream-id parity: true on the caller (--connect) side,
 	// false on the listener (--listen) side.
@@ -47,6 +70,7 @@ type PEP struct {
 	link  MuxWriter
 	alloc *mux.Allocator
 	mtu   int
+	role  Role
 	log   *slog.Logger
 
 	initCredit      int64 // per-stream send window seeded at OPEN
@@ -65,7 +89,7 @@ func New(opts Options) (*PEP, error) {
 	if log == nil {
 		log = slog.New(slog.NewTextHandler(discard{}, nil))
 	}
-	ns, err := newNetStack(opts.PeerIP, opts.MTU, log)
+	ns, err := newNetStack(opts.Role, opts.PeerIP, opts.MTU, log)
 	if err != nil {
 		return nil, err
 	}
@@ -87,6 +111,7 @@ func New(opts Options) (*PEP, error) {
 		link:            opts.Link,
 		alloc:           mux.NewAllocator(opts.Odd),
 		mtu:             opts.MTU,
+		role:            opts.Role,
 		log:             log,
 		initCredit:      initCredit,
 		creditThreshold: threshold,

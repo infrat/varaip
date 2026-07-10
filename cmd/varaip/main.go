@@ -37,10 +37,28 @@ func main() {
 
 	log := newLogger(cfg.LogLevel)
 	log.Info("varaip starting", "version", version)
+	warnGatewayRole(cfg, log)
 
 	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
+	}
+}
+
+// warnGatewayRole emits the mandatory legal reminder when running as an internet
+// gateway or client. Amateur-radio rules prohibit transmitting encrypted content
+// to obscure meaning; varaip does not filter traffic, so passing (for example)
+// HTTPS is the operator's legal responsibility. See docs/gateway-mode.md.
+func warnGatewayRole(cfg *config.Config, log *slog.Logger) {
+	switch cfg.Role {
+	case "gateway":
+		log.Warn("running as INTERNET GATEWAY: you are responsible for what you transmit; " +
+			"amateur-radio rules prohibit encrypted content (e.g. HTTPS/TLS) to obscure meaning — " +
+			"prefer plaintext services. varaip logs but does not block traffic.")
+	case "client":
+		log.Warn("running as GATEWAY CLIENT: all traffic is routed over the RF link; " +
+			"amateur-radio rules prohibit encrypted content (e.g. HTTPS/TLS) to obscure meaning — " +
+			"prefer plaintext services.")
 	}
 }
 
@@ -60,6 +78,20 @@ func run(cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("no addresses given; configure the interface manually", "name", dev.Name())
 	}
+
+	// Install role-specific host routing/NAT (client default route, gateway
+	// forwarding + NAT). No-op for the default peer role. Reverted on shutdown.
+	netCleanup, err := tun.ConfigureHostNetwork(tunRole(cfg.Role), tun.HostNetParams{
+		TunName:  dev.Name(),
+		LocalIP:  cfg.LocalIP,
+		PeerIP:   cfg.PeerIP,
+		WANIface: cfg.WANIface,
+		Logger:   log,
+	})
+	if err != nil {
+		return fmt.Errorf("configure host networking: %w", err)
+	}
+	defer netCleanup()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -126,6 +158,32 @@ func (l *muxLink) WriteMux(msg []byte) error {
 	return l.client.SendFrame(msg)
 }
 
+// tunRole maps the validated config role string onto the tun.Role enum for
+// host routing/NAT setup.
+func tunRole(role string) tun.Role {
+	switch role {
+	case "gateway":
+		return tun.RoleGateway
+	case "client":
+		return tun.RoleClient
+	default:
+		return tun.RolePeer
+	}
+}
+
+// pepRole maps the validated config role string onto the pep.Role enum. The
+// config layer has already rejected any other value.
+func pepRole(role string) pep.Role {
+	switch role {
+	case "gateway":
+		return pep.RoleGateway
+	case "client":
+		return pep.RoleClient
+	default:
+		return pep.RolePeer
+	}
+}
+
 // setupPEP builds the transparent proxy when running in pep mode. It returns
 // (nil, nil, nil) in tunnel mode. The returned link's client field must be set
 // by the caller once the VARA client exists (they reference each other).
@@ -139,6 +197,7 @@ func setupPEP(ctx context.Context, cfg *config.Config, dev tun.Device, log *slog
 	}
 	link := &muxLink{ctx: ctx}
 	proxy, err := pep.New(pep.Options{
+		Role:          pepRole(cfg.Role),
 		PeerIP:        peerAddr,
 		Odd:           cfg.Connect != "", // caller side uses odd stream ids
 		MTU:           cfg.MTU,

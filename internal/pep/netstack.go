@@ -49,9 +49,15 @@ type netStack struct {
 	log   *slog.Logger
 }
 
-// newNetStack builds a stack that terminates connections to peerIP and can
-// source new connections from peerIP.
-func newNetStack(peerIP netip.Addr, mtu int, log *slog.Logger) (*netStack, error) {
+// newNetStack builds the userspace stack for the given role.
+//
+// In RolePeer/RoleGateway the stack owns the peer IP as a single /32: it
+// terminates TCP addressed to that address and sources re-originated
+// connections from it. In RoleClient it instead runs promiscuous with spoofing
+// enabled, so the terminator answers SYNs to *any* destination (the whole
+// internet, reached via the tunnel) and can source reply packets from the real
+// destination address the local app connected to.
+func newNetStack(role Role, peerIP netip.Addr, mtu int, log *slog.Logger) (*netStack, error) {
 	s := stack.New(stack.Options{
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol},
@@ -61,12 +67,24 @@ func newNetStack(peerIP netip.Addr, mtu int, log *slog.Logger) (*netStack, error
 		return nil, fmt.Errorf("pep: create NIC: %s", err)
 	}
 	addr := tcpip.AddrFrom4(peerIP.As4())
-	protoAddr := tcpip.ProtocolAddress{
-		Protocol:          ipv4.ProtocolNumber,
-		AddressWithPrefix: tcpip.AddressWithPrefix{Address: addr, PrefixLen: 32},
-	}
-	if err := s.AddProtocolAddress(nicID, protoAddr, stack.AddressProperties{}); err != nil {
-		return nil, fmt.Errorf("pep: add address: %s", err)
+	if role == RoleClient {
+		// Terminate connections to any destination and let replies be sourced
+		// from arbitrary (spoofed) addresses — the client owns no single IP on
+		// this stack, it owns the whole address space reachable over the link.
+		if err := s.SetPromiscuousMode(nicID, true); err != nil {
+			return nil, fmt.Errorf("pep: set promiscuous mode: %s", err)
+		}
+		if err := s.SetSpoofing(nicID, true); err != nil {
+			return nil, fmt.Errorf("pep: set spoofing: %s", err)
+		}
+	} else {
+		protoAddr := tcpip.ProtocolAddress{
+			Protocol:          ipv4.ProtocolNumber,
+			AddressWithPrefix: tcpip.AddressWithPrefix{Address: addr, PrefixLen: 32},
+		}
+		if err := s.AddProtocolAddress(nicID, protoAddr, stack.AddressProperties{}); err != nil {
+			return nil, fmt.Errorf("pep: add address: %s", err)
+		}
 	}
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: nicID}})
 	return &netStack{stack: s, ep: ep, addr: addr, log: log}, nil

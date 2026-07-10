@@ -62,6 +62,39 @@ stream off the half-duplex air; a classic raw `tunnel` mode is also available
 
 Both ends must run the **same** `--mode`.
 
+### Gateway mode
+
+By default both stations are equal peers on a point-to-point link (`--role
+peer`). `varaip` can instead act as an **gateway**: one station shares
+its network connection with the other over the radio, reusing the PEP so no TCP
+ACKs cross the air.
+
+- **`--role gateway`** on the station _with_ internet. It dials each connection
+  out its own OS network stack (ordinary source NAT) and reaches any
+  destination the client asks for. It auto-enables IP forwarding and installs
+  the NAT/forwarding rules for you (Linux; see below), reverting them on exit.
+- **`--role client`** on the station _without_ internet. Its userspace stack
+  terminates TCP to _any_ destination and it installs a default route into the
+  tunnel, so all traffic flows to the gateway.
+
+```bash
+# Gateway station (has internet), listener
+sudo varaip --mycall SP9ABC --listen --role gateway \
+    --local-ip 10.44.0.1 --peer-ip 10.44.0.2
+
+# Client station (no internet), caller
+sudo varaip --mycall SP9XYZ --connect SP9ABC --role client \
+    --local-ip 10.44.0.2 --peer-ip 10.44.0.1
+```
+
+> ⚠️ **You are responsible for what you transmit.** Amateur-radio rules prohibit
+> transmitting encrypted content to obscure meaning, and most of the web is
+> HTTPS/TLS. `varaip` **logs but does not block** traffic — prefer plaintext
+> services. See [docs/gateway-mode.md](docs/gateway-mode.md) for the full design,
+> the legal notes, UDP/DNS handling (host NAT), and platform support (Linux
+> gateway NAT is automated; macOS client routing is automated, macOS/Windows
+> gateway NAT is not yet).
+
 ## Requirements
 
 - Go 1.26+ to build (pure Go, no cgo).
@@ -121,24 +154,26 @@ name printed; configure addressing yourself.
 All flags have `VARAIP_*` environment-variable equivalents (e.g.
 `VARAIP_MYCALL`, `VARAIP_VARA_PORT`).
 
-| Flag | Default | Description |
-|---|---|---|
-| `--vara-host` | `127.0.0.1` | VARA FM host |
-| `--vara-port` | `8300` | Command port (data = port+1) |
-| `--mycall` | *(required)* | Our callsign |
-| `--listen` | — | Accept incoming ARQ connections |
-| `--connect <CALL>` | — | Dial remote station (mutually exclusive with `--listen`) |
-| `--local-ip`, `--peer-ip` | — | Point-to-point addresses (`--peer-ip` required in `pep` mode) |
-| `--mode <name>` | `pep` | Datapath: `pep` (transparent TCP proxy — no on-air TCP ACKs) or `tunnel` (raw IP passthrough, classic behaviour). Both ends must match. |
-| `--mtu` | `400` | Interface MTU (128–1500) |
-| `--bw` | *(empty)* | VARA **HF** bandwidth, e.g. `BW2300` (or just `2300`). Leave empty for VARA **FM**, which sets its mode in its own GUI. |
-| `--profile <name>` | *(none)* | Tuning preset: `interactive` (MTU 256, tight watermarks — low latency) or `bulk` (MTU 1500, large watermarks — high throughput). Sets MTU and watermarks unless you override them explicitly. |
-| `--compression` | `off` | Enable VARA's own built-in data compression (legal on the amateur bands; encryption is not). |
-| `--header-compress` | `off` | RFC 1144-style IPv4/TCP header compression. Shrinks the 40-byte TCP/IP header to a few bytes on established connections. Enable on **both** ends. In `pep` mode it applies only to the raw passthrough lane (TCP is already header-free on air). |
-| `--p2p` | `off` | Request a VARA `P2P SESSION` during handshake (experimental; peer-to-peer without a gateway/hub). |
-| `--high-wm`, `--low-wm` | `2×MTU` / `1×MTU` | Flow-control watermarks (bytes) |
-| `--tun-name` | `vara0` (`utun` on macOS) | Requested interface name |
-| `--log-level` | `info` | `debug` logs full command-port traffic (`>>`/`<<`) |
+| Flag                      | Default                   | Description                                                                                                                                                                                                                                       |
+| ------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--vara-host`             | `127.0.0.1`               | VARA FM host                                                                                                                                                                                                                                      |
+| `--vara-port`             | `8300`                    | Command port (data = port+1)                                                                                                                                                                                                                      |
+| `--mycall`                | _(required)_              | Our callsign                                                                                                                                                                                                                                      |
+| `--listen`                | —                         | Accept incoming ARQ connections                                                                                                                                                                                                                   |
+| `--connect <CALL>`        | —                         | Dial remote station (mutually exclusive with `--listen`)                                                                                                                                                                                          |
+| `--local-ip`, `--peer-ip` | —                         | Point-to-point addresses (`--peer-ip` required in `pep` mode)                                                                                                                                                                                     |
+| `--mode <name>`           | `pep`                     | Datapath: `pep` (transparent TCP proxy — no on-air TCP ACKs) or `tunnel` (raw IP passthrough, classic behaviour). Both ends must match.                                                                                                           |
+| `--role <name>`           | `peer`                    | Gateway role: `peer` (point-to-point, default), `gateway` (share this station's internet) or `client` (route all traffic through the peer gateway). `gateway`/`client` require `--mode pep`. See [Internet gateway mode](#internet-gateway-mode). |
+| `--wan-iface`             | _(auto)_                  | Gateway WAN interface used for NAT. Empty auto-detects from the host's default route.                                                                                                                                                             |
+| `--mtu`                   | `400`                     | Interface MTU (128–1500)                                                                                                                                                                                                                          |
+| `--bw`                    | _(empty)_                 | VARA **HF** bandwidth, e.g. `BW2300` (or just `2300`). Leave empty for VARA **FM**, which sets its mode in its own GUI.                                                                                                                           |
+| `--profile <name>`        | _(none)_                  | Tuning preset: `interactive` (MTU 256, tight watermarks — low latency) or `bulk` (MTU 1500, large watermarks — high throughput). Sets MTU and watermarks unless you override them explicitly.                                                     |
+| `--compression`           | `off`                     | Enable VARA's own built-in data compression (legal on the amateur bands; encryption is not).                                                                                                                                                      |
+| `--header-compress`       | `off`                     | RFC 1144-style IPv4/TCP header compression. Shrinks the 40-byte TCP/IP header to a few bytes on established connections. Enable on **both** ends. In `pep` mode it applies only to the raw passthrough lane (TCP is already header-free on air).  |
+| `--p2p`                   | `off`                     | Request a VARA `P2P SESSION` during handshake (experimental; peer-to-peer without a gateway/hub).                                                                                                                                                 |
+| `--high-wm`, `--low-wm`   | `2×MTU` / `1×MTU`         | Flow-control watermarks (bytes)                                                                                                                                                                                                                   |
+| `--tun-name`              | `vara0` (`utun` on macOS) | Requested interface name                                                                                                                                                                                                                          |
+| `--log-level`             | `info`                    | `debug` logs full command-port traffic (`>>`/`<<`)                                                                                                                                                                                                |
 
 ## Nature of the link
 
@@ -177,7 +212,7 @@ Practical guidance:
 - **Enable compression, not encryption.** `--compression` uses VARA's built-in
   data compression, which is legal on the amateur bands. **Encryption is
   prohibited** on ham radio (e.g. FCC Part 97) — do not tunnel encrypted
-  traffic to obscure meaning. If you need to *authenticate* a peer without
+  traffic to obscure meaning. If you need to _authenticate_ a peer without
   encrypting content, use a time-based one-time-password (TOTP) style scheme
   rather than an encrypted transport.
 

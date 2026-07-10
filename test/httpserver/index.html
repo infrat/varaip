@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -150,6 +150,19 @@
     font-size: .8rem;
     font-weight: 700;
   }
+  .waterfall {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+    border: 1px solid #334155;
+  }
+  .caption {
+    color: var(--muted);
+    font-size: .8rem;
+    text-align: center;
+    margin: .5rem 0 0;
+  }
   footer {
     text-align: center;
     color: var(--muted);
@@ -163,7 +176,7 @@
 <main>
   <header>
     <svg class="hero" viewBox="0 0 120 120" width="120" height="120" role="img"
-         aria-label="Antena nadająca fale radiowe" xmlns="http://www.w3.org/2000/svg">
+         aria-label="Antenna transmitting radio waves" xmlns="http://www.w3.org/2000/svg">
       <g fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round">
         <path d="M60 66 A30 30 0 0 1 90 96" opacity=".9"/>
         <path d="M60 66 A45 45 0 0 1 105 111" opacity=".55"/>
@@ -177,79 +190,87 @@
       <circle cx="60" cy="66" r="5" fill="#e2e8f0"/>
     </svg>
     <h1>Hello world!</h1>
-    <p class="tagline">Strona serwowana przez łącze VARA IP</p>
-    <span class="badge">połączenie działa</span>
+    <p class="tagline">Page served over a VARA IP link</p>
+    <span class="badge">connection active</span>
   </header>
 
   <section class="card">
-    <h2>O tym połączeniu</h2>
+    <h2>About this connection</h2>
     <p>
-      Ta strona dotarła do Twojej przeglądarki przez tunel IP zestawiony nad
-      radiowym modemem VARA. Ruch HTTP jest kompresowany i przesyłany w ramkach,
-      aby jak najlepiej wykorzystać wąskie pasmo.
+      This page reached your browser through an IP tunnel established over a
+      VARA radio modem. HTTP traffic is compressed and transmitted in frames
+      to make the best use of the narrow bandwidth.
     </p>
   </section>
 
   <section class="card">
-    <h2>Cechy łącza</h2>
+    <h2>Link features</h2>
     <ul>
-      <li>Transport IP przez VARA HF/VHF</li>
-      <li>Kompresja nagłówków i danych</li>
-      <li>Kontrola przepływu i ramkowanie</li>
-      <li>Interfejs TUN po obu stronach</li>
+      <li>IP transport over VARA HF/VHF</li>
+      <li>Header and data compression</li>
+      <li>Flow control and framing</li>
+      <li>TUN interface on both ends</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Statystyki sesji</h2>
+    <h2>Session stats</h2>
     <div class="grid">
       <div class="stat">
         <span class="value" id="stat-time">--:--</span>
-        <span class="label">Czas na stronie</span>
+        <span class="label">Time on page</span>
       </div>
       <div class="stat">
         <span class="value" id="stat-size">~5 KB</span>
-        <span class="label">Rozmiar strony</span>
+        <span class="label">Page size</span>
       </div>
       <div class="stat">
         <span class="value" id="stat-load">…</span>
-        <span class="label">Czas ładowania</span>
+        <span class="label">Load time</span>
       </div>
       <div class="stat">
         <span class="value">0</span>
-        <span class="label">Dodatkowe żądania</span>
+        <span class="label">Extra requests</span>
       </div>
     </div>
     <p style="margin-bottom:0">
-      Wszystkie zasoby (HTML, CSS, JS) są osadzone w jednym pliku, więc
-      przeglądarka nie wykonuje dodatkowych połączeń przez wąskie łącze.
+      All assets (HTML, CSS, JS) are embedded in a single file, so the
+      browser doesn't make extra connections over the narrow link.
     </p>
   </section>
 
   <section class="card">
-    <h2>Warstwy protokołu</h2>
+    <h2>Waterfall snapshot</h2>
+    <img class="waterfall" width="400" height="120"
+         alt="VARA HF waterfall spectrogram showing three signal tones over a noise floor"
+         src="data:image/png;base64,PLACEHOLDER_BASE64">
+    <p class="caption">Typical VARA signal on a narrow HF/VHF channel</p>
+  </section>
+
+  <section class="card">
+    <h2>Protocol layers</h2>
     <table>
       <thead>
-        <tr><th>Warstwa</th><th>Funkcja</th></tr>
+        <tr><th>Layer</th><th>Function</th></tr>
       </thead>
       <tbody>
-        <tr><td>Aplikacja</td><td>HTTP / przeglądarka</td></tr>
-        <tr><td>IP / TUN</td><td>Routing pakietów przez tunel</td></tr>
-        <tr><td>Multiplekser</td><td>Strumienie i alokacja kredytów</td></tr>
-        <tr><td>Kompresja</td><td>Nagłówki i ładunek</td></tr>
-        <tr><td>Ramkowanie</td><td>Kodowanie ramek dla modemu</td></tr>
-        <tr><td>VARA</td><td>Modem radiowy HF / VHF</td></tr>
+        <tr><td>Application</td><td>HTTP / browser</td></tr>
+        <tr><td>IP / TUN</td><td>Packet routing through the tunnel</td></tr>
+        <tr><td>Multiplexer</td><td>Streams and credit allocation</td></tr>
+        <tr><td>Compression</td><td>Headers and payload</td></tr>
+        <tr><td>Framing</td><td>Frame encoding for the modem</td></tr>
+        <tr><td>VARA</td><td>HF / VHF radio modem</td></tr>
       </tbody>
     </table>
   </section>
 
   <section class="card">
-    <h2>Jak to uruchomić</h2>
+    <h2>How to run it</h2>
     <ol class="steps">
-      <li>Uruchom modem VARA i połącz się z drugą stacją.</li>
-      <li>Wystartuj <code>varaip</code> po obu stronach z odpowiednimi znakami wywoławczymi.</li>
-      <li>Skonfiguruj adresy IP interfejsów TUN (np. <code>10.44.0.1</code> i <code>10.44.0.2</code>).</li>
-      <li>Otwórz przeglądarkę i wejdź na adres serwera testowego.</li>
+      <li>Start the VARA modem and connect to the other station.</li>
+      <li>Launch <code>varaip</code> on both ends with the appropriate callsigns.</li>
+      <li>Configure the TUN interface IP addresses (e.g. <code>10.44.0.1</code> and <code>10.44.0.2</code>).</li>
+      <li>Open a browser and go to the test server address.</li>
     </ol>
     <pre><code>sudo ./varaip \
   --mycall SP9HGN-2 --connect SP9HGN-1 \
@@ -258,35 +279,35 @@
   </section>
 
   <section class="card">
-    <h2>Wskazówki</h2>
+    <h2>Tips</h2>
     <p>
-      Ze względu na ograniczoną przepustowość używaj lekkich stron i unikaj
-      dużych zasobów. Ta strona jest celowo minimalna, ze stylami osadzonymi
-      bezpośrednio w HTML, aby uniknąć dodatkowych żądań.
+      Because bandwidth is limited, use lightweight pages and avoid large
+      assets. This page is intentionally minimal, with styles embedded
+      directly in the HTML to avoid extra requests.
     </p>
     <ul>
-      <li>Preferuj tekst i proste style zamiast obrazów.</li>
-      <li>Włącz kompresję nagłówków dla powtarzalnego ruchu HTTP.</li>
-      <li>Testuj przepustowość małymi plikami przed dużym transferem.</li>
-      <li>Unikaj automatycznego odświeżania i pollingu w tle.</li>
+      <li>Prefer text and simple styles over images.</li>
+      <li>Enable header compression for repetitive HTTP traffic.</li>
+      <li>Test throughput with small files before a large transfer.</li>
+      <li>Avoid automatic refreshing and background polling.</li>
     </ul>
   </section>
 
   <section class="card">
-    <h2>Najczęstsze pytania</h2>
-    <p><strong>Dlaczego strona ładuje się wolniej niż zwykle?</strong><br>
-      Łącze radiowe VARA ma przepustowość rzędu kilku kbit/s, więc każdy bajt ma
-      znaczenie — dlatego strona jest lekka i pozbawiona zewnętrznych zasobów.</p>
-    <p><strong>Czy mogę przesyłać większe pliki?</strong><br>
-      Tak, ale transfer potrwa dłużej. Kontrola przepływu zadba o to, aby nie
-      przeciążyć modemu i bufora nadawczego.</p>
-    <p style="margin-bottom:0"><strong>Czy połączenie jest szyfrowane?</strong><br>
-      VARA IP zapewnia transport; szyfrowanie zależy od warstwy aplikacji
-      (np. HTTPS) i lokalnych regulacji radioamatorskich.</p>
+    <h2>Frequently asked questions</h2>
+    <p><strong>Why does the page load slower than usual?</strong><br>
+      The VARA radio link has a throughput of a few kbit/s, so every byte
+      counts — that's why the page is light and free of external assets.</p>
+    <p><strong>Can I transfer larger files?</strong><br>
+      Yes, but the transfer will take longer. Flow control makes sure the
+      modem and transmit buffer don't get overloaded.</p>
+    <p style="margin-bottom:0"><strong>Is the connection encrypted?</strong><br>
+      VARA IP provides the transport; encryption depends on the application
+      layer (e.g. HTTPS) and local amateur radio regulations.</p>
   </section>
 
   <footer>
-    <p>VARA IP &middot; test httpserver &middot; <span id="clock"></span></p>
+    <p>VARA IP &middot; httpserver test &middot; <span id="clock"></span></p>
   </footer>
 </main>
 <script>
@@ -298,7 +319,7 @@
     function pad(n) { return n < 10 ? '0' + n : '' + n; }
     function fmtLoad(ms) {
       if (ms < 1000) { return Math.round(ms) + ' ms'; }
-      return (ms / 1000).toFixed(2).replace('.', ',') + ' s';
+      return (ms / 1000).toFixed(2) + ' s';
     }
     function showLoad() {
       if (!loadEl) { return; }
@@ -310,7 +331,7 @@
         var t = performance.timing;
         ms = (t.loadEventEnd || Date.now()) - t.navigationStart;
       }
-      loadEl.textContent = ms > 0 ? fmtLoad(ms) : 'n/d';
+      loadEl.textContent = ms > 0 ? fmtLoad(ms) : 'n/a';
     }
     function tick() {
       var elapsed = Math.floor((Date.now() - start) / 1000);
